@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Playlist Manager</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background: #f4f4f4; }
+        .card { background: white; padding: 20px; margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        input { width: 70%; padding: 10px; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; border-radius: 4px;}
+        button:hover { background: #0056b3; }
+        ul { list-style: none; padding: 0; }
+        li { padding: 10px; background: #eee; margin-bottom: 5px; cursor: pointer; border-radius: 4px; }
+        li:hover { background: #ddd; }
+        li.active { background: #007bff; color: white; }
+        #player-container { position: sticky; bottom: 0; background: #222; color: white; padding: 15px; border-radius: 8px 8px 0 0; display: none;}
+        audio { width: 100%; margin-top: 10px; }
+        li.played {
+        color: #999;           
+        background: #e0e0e0;  
+        text-decoration: line-through; 
+    }
+    </style>
+</head>
+<body>
+
+    <h1>🎵 My Music Library</h1>
+
+    <div class="card">
+        <h3>Download Playlist</h3>
+        <input type="text" id="urlInput" placeholder="Paste YouTube Playlist URL here...">
+        <button onclick="startDownload()">Download</button>
+        <p id="statusMsg" style="color: green; margin-top: 10px;"></p>
+    </div>
+
+    <div class="card">
+        <h3>Your Playlists</h3>
+        <button onclick="loadPlaylists()">Refresh List</button>
+        <ul id="playlistList"></ul>
+    </div>
+
+    <div class="card" id="songSection" style="display:none;">
+        <h3 id="currentPlaylistTitle">Songs</h3>
+        <button onclick="playRandom()">🔀 Shuffle Unplayed</button>
+        <button onclick="resetPlayed()" style="background: #dc3545; margin-left: 10px;">↺ Reset History</button>
+        <ul id="songList"></ul>
+    </div>
+
+    <div id="player-container">
+        <h4 id="nowPlaying">Now Playing: ...</h4>
+        <audio id="audioPlayer" controls></audio>
+        <button onclick="playNextUnplayed()" style="margin-top:10px; background:#444;">⏭ Next Song</button>
+    </div>
+
+    <script>
+        let currentPlaylist = [];
+        let currentPlaylistName = '';
+        let playedSongs = new Set(); // Tracks played songs for the current playlist
+    
+        // 1. Send Download Request
+        async function startDownload() {
+            const url = document.getElementById('urlInput').value;
+            const res = await fetch('/download', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({url})
+            });
+            const data = await res.json();
+            document.getElementById('statusMsg').innerText = data.message;
+        }
+    
+        // 2. Load Playlists
+        async function loadPlaylists() {
+            const res = await fetch('/playlists');
+            const playlists = await res.json();
+            const list = document.getElementById('playlistList');
+            list.innerHTML = '';
+            playlists.forEach(pl => {
+                list.innerHTML += `<li onclick="loadSongs('${encodeURIComponent(pl)}')">📂 ${pl}</li>`;
+            });
+        }
+    
+        // 3. Load Songs (And Sort Them!)
+        async function loadSongs(name) {
+            currentPlaylistName = decodeURIComponent(name);
+            
+            // Load played songs from browser storage
+            const storageKey = `played_${currentPlaylistName}`;
+            const storedPlayed = localStorage.getItem(storageKey);
+            if (storedPlayed) {
+                playedSongs = new Set(JSON.parse(storedPlayed));
+            } else {
+                playedSongs = new Set();
+            }
+    
+            const res = await fetch(`/songs/${encodeURIComponent(currentPlaylistName)}`);
+            currentPlaylist = await res.json();
+            
+            document.getElementById('songSection').style.display = 'block';
+            renderSongList();
+        }
+    
+        // 4. Render the List (Unplayed Top, Played Bottom)
+        function renderSongList() {
+            const list = document.getElementById('songList');
+            list.innerHTML = '';
+    
+            // Filter into two groups
+            const unplayed = currentPlaylist.filter(s => !playedSongs.has(s));
+            const played = currentPlaylist.filter(s => playedSongs.has(s));
+    
+            // Update Title Count
+            document.getElementById('currentPlaylistTitle').innerHTML = 
+                `Songs in: ${currentPlaylistName} <span style="font-size:0.8em; color:#666;">(${unplayed.length} left / ${currentPlaylist.length} total)</span>`;
+    
+            // Render Unplayed First
+            unplayed.forEach(song => {
+                list.innerHTML += `<li data-filename="${song}" onclick="playSong('${song}')">${song}</li>`;
+            });
+    
+            // Render Played Second (with grey style)
+            played.forEach(song => {
+                list.innerHTML += `<li class="played" data-filename="${song}" onclick="playSong('${song}')">${song}</li>`;
+            });
+        }
+    
+        // 5. Play a Song
+        function playSong(filename) {
+            const player = document.getElementById('audioPlayer');
+            document.getElementById('player-container').style.display = 'block';
+            document.getElementById('nowPlaying').innerText = `Now Playing: ${filename}`;
+            
+            player.src = `/stream/${encodeURIComponent(currentPlaylistName)}/${encodeURIComponent(filename)}`;
+            player.play();
+    
+            // Mark as played
+            playedSongs.add(filename);
+            
+            // Save to localStorage so it remembers next time
+            localStorage.setItem(`played_${currentPlaylistName}`, JSON.stringify([...playedSongs]));
+    
+            // Re-render the list immediately to move the song to the bottom
+            renderSongList();
+    
+            player.onended = () => {
+                playNextUnplayed();
+            };
+        }
+    
+        // 6. Play Next Unplayed Song
+        function playNextUnplayed() {
+            // Find the first song in the playlist that isn't in the "played" set
+            const nextSong = currentPlaylist.find(s => !playedSongs.has(s));
+            
+            if (nextSong) {
+                playSong(nextSong);
+            } else {
+                alert("All songs played! Resetting list...");
+                playedSongs.clear();
+                localStorage.removeItem(`played_${currentPlaylistName}`);
+                renderSongList();
+            }
+        }
+    
+        // 7. Shuffle (Pick a random UNPLAYED song)
+        function playRandom() {
+            const unplayed = currentPlaylist.filter(s => !playedSongs.has(s));
+            if (unplayed.length === 0) {
+                 alert("All songs played! Resetting...");
+                 playedSongs.clear();
+                 localStorage.removeItem(`played_${currentPlaylistName}`);
+                 renderSongList();
+                 return;
+            }
+    
+            const randomIndex = Math.floor(Math.random() * unplayed.length);
+            playSong(unplayed[randomIndex]);
+        }
+
+        function resetPlayed() {
+        if (!currentPlaylistName) return;
+
+        // confirm() asks the user for permission first so they don't click it by accident
+        if (confirm(`Are you sure you want to reset the play history for "${currentPlaylistName}"?`)) {
+            
+            // 1. Clear the internal tracker
+            playedSongs.clear();
+            
+            // 2. Clear the browser's permanent storage for this specific playlist
+            localStorage.removeItem(`played_${currentPlaylistName}`);
+            
+            // 3. Re-draw the list (all songs will go back to the top/white)
+            renderSongList();
+        }
+    }
+    
+        loadPlaylists();
+    </script>
+</body>
+</html>
