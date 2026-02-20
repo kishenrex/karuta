@@ -25,7 +25,7 @@
 </head>
 <body>
 
-    <h1>🎵 My Music Library</h1>
+    <h1>🎵 Anisong Karuta</h1>
 
     <div class="card">
         <h3>Download Playlist</h3>
@@ -57,6 +57,7 @@
         let currentPlaylist = [];
         let currentPlaylistName = '';
         let playedSongs = new Set(); // Tracks played songs for the current playlist
+        let isShuffleMode = false;
     
         // 1. Send Download Request
         async function startDownload() {
@@ -165,17 +166,20 @@
     
         // 7. Shuffle (Pick a random UNPLAYED song)
         function playRandom() {
+            // 1. Turn on Shuffle Mode
+            isShuffleMode = true;
+
             const unplayed = currentPlaylist.filter(s => !playedSongs.has(s));
             if (unplayed.length === 0) {
-                 alert("All songs played! Resetting...");
-                 playedSongs.clear();
-                 localStorage.removeItem(`played_${currentPlaylistName}`);
-                 renderSongList();
-                 return;
+                alert("All songs played! Resetting...");
+                resetPlayed(); // Helper to clear history
+                return;
             }
-    
+
             const randomIndex = Math.floor(Math.random() * unplayed.length);
-            playSong(unplayed[randomIndex]);
+            
+            // Pass a flag to playSong so it knows NOT to turn off shuffle mode
+            playSong(unplayed[randomIndex], true); 
         }
 
         function resetPlayed() {
